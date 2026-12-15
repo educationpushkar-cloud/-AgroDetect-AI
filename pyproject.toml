@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agrodetect-ai"
+version = "0.1.0"
+description = "A student prototype for crop leaf image classification"
+readme = "README.md"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "streamlit>=1.36,<2.0",
+    "tensorflow>=2.16,<3.0",
+    "numpy>=1.26,<3.0",
+    "pillow>=10.0,<13.0",
+    "scikit-learn>=1.4,<2.0",
+    "matplotlib>=3.8,<4.0",
+]
+
+[project.scripts]
+agrodetect-split = "agrodetect.split_data:main"
+agrodetect-train = "agrodetect.train:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]

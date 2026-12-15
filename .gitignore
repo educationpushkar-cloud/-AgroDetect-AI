@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.DS_Store
+
+# Dataset, trained weights, and generated evaluation artifacts
+data/raw/
+data/splits/
+models/*.keras
+models/class_names.json
+reports/generated/
+reports/confusion_matrix.png
+
+# Streamlit cache
+.streamlit/secrets.toml

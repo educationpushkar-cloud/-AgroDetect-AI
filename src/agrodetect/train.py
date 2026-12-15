@@ -1,0 +1,151 @@
+"""Train and evaluate a MobileNetV2 transfer-learning classifier."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from collections import Counter
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import tensorflow as tf
+from sklearn.metrics import classification_report, confusion_matrix
+
+IMAGE_SIZE = (224, 224)
+AUTOTUNE = tf.data.AUTOTUNE
+
+
+def load_split(path: Path, batch_size: int, shuffle: bool, seed: int):
+    dataset = tf.keras.utils.image_dataset_from_directory(
+        path,
+        image_size=IMAGE_SIZE,
+        batch_size=batch_size,
+        label_mode="int",
+        shuffle=shuffle,
+        seed=seed if shuffle else None,
+    )
+    return dataset, list(dataset.class_names)
+
+
+def build_model(class_count: int, weights: str) -> tf.keras.Model:
+    augmentation = tf.keras.Sequential(
+        [
+            tf.keras.layers.RandomFlip("horizontal"),
+            tf.keras.layers.RandomRotation(0.08),
+            tf.keras.layers.RandomZoom(0.10),
+        ],
+        name="training_augmentation",
+    )
+    inputs = tf.keras.Input(shape=(*IMAGE_SIZE, 3), name="leaf_image")
+    x = augmentation(inputs)
+    x = tf.keras.layers.Rescaling(1.0 / 127.5, offset=-1, name="mobilenet_normalization")(x)
+    backbone = tf.keras.applications.MobileNetV2(
+        include_top=False,
+        weights=None if weights == "none" else "imagenet",
+        input_shape=(*IMAGE_SIZE, 3),
+    )
+    backbone.trainable = False
+    x = backbone(x, training=False)
+    x = tf.keras.layers.GlobalAveragePooling2D()(x)
+    x = tf.keras.layers.Dropout(0.25)(x)
+    outputs = tf.keras.layers.Dense(class_count, activation="softmax", name="class_probabilities")(x)
+    model = tf.keras.Model(inputs, outputs, name="agrodetect_mobilenetv2")
+    model.compile(
+        optimizer=tf.keras.optimizers.Adam(learning_rate=1e-3),
+        loss="sparse_categorical_crossentropy",
+        metrics=["accuracy"],
+    )
+    return model
+
+
+def class_weights_for(dataset) -> dict[int, float]:
+    labels = np.concatenate([labels.numpy() for _, labels in dataset], axis=0)
+    counts = Counter(int(label) for label in labels)
+    total = len(labels)
+    return {index: total / (len(counts) * count) for index, count in counts.items()}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", type=Path, default=Path("data/splits"))
+    parser.add_argument("--model-dir", type=Path, default=Path("models"))
+    parser.add_argument("--metrics-dir", type=Path, default=Path("reports/generated"))
+    parser.add_argument("--epochs", type=int, default=12)
+    parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--weights", choices=("imagenet", "none"), default="imagenet")
+    args = parser.parse_args()
+    if args.epochs < 1 or args.batch_size < 1:
+        parser.error("--epochs and --batch-size must be positive")
+
+    train_ds, class_names = load_split(args.data / "train", args.batch_size, True, args.seed)
+    validation_ds, validation_names = load_split(args.data / "validation", args.batch_size, False, args.seed)
+    test_ds, test_names = load_split(args.data / "test", args.batch_size, False, args.seed)
+    if class_names != validation_names or class_names != test_names:
+        raise ValueError("Train, validation, and test folders must contain the same class directories.")
+
+    model = build_model(len(class_names), args.weights)
+    args.model_dir.mkdir(parents=True, exist_ok=True)
+    args.metrics_dir.mkdir(parents=True, exist_ok=True)
+    model_path = args.model_dir / "agrodetect_mobilenetv2.keras"
+    callbacks = [
+        tf.keras.callbacks.EarlyStopping(monitor="val_loss", patience=3, restore_best_weights=True),
+        tf.keras.callbacks.ModelCheckpoint(model_path, monitor="val_loss", save_best_only=True),
+    ]
+    model.fit(
+        train_ds.prefetch(AUTOTUNE),
+        validation_data=validation_ds.prefetch(AUTOTUNE),
+        epochs=args.epochs,
+        callbacks=callbacks,
+        class_weight=class_weights_for(train_ds),
+    )
+    model.save(model_path)
+    (args.model_dir / "class_names.json").write_text(json.dumps(class_names, indent=2), encoding="utf-8")
+
+    test_loss, test_accuracy = model.evaluate(test_ds, verbose=0)
+    y_true = np.concatenate([labels.numpy() for _, labels in test_ds], axis=0)
+    probabilities = model.predict(test_ds, verbose=0)
+    y_pred = probabilities.argmax(axis=1)
+    report = classification_report(
+        y_true,
+        y_pred,
+        labels=list(range(len(class_names))),
+        target_names=class_names,
+        output_dict=True,
+        zero_division=0,
+    )
+    metrics = {
+        "test_loss": float(test_loss),
+        "test_accuracy": float(test_accuracy),
+        "macro_precision": float(report["macro avg"]["precision"]),
+        "macro_recall": float(report["macro avg"]["recall"]),
+        "macro_f1": float(report["macro avg"]["f1-score"]),
+        "class_report": report,
+        "class_names": class_names,
+        "evaluation_split": "test",
+        "seed": args.seed,
+    }
+    (args.metrics_dir / "classification_metrics.json").write_text(
+        json.dumps(metrics, indent=2), encoding="utf-8"
+    )
+
+    matrix = confusion_matrix(y_true, y_pred, labels=list(range(len(class_names))))
+    fig, ax = plt.subplots(figsize=(max(10, len(class_names) * 0.42), max(8, len(class_names) * 0.34)))
+    image = ax.imshow(matrix, cmap="Greens")
+    ax.set(title="AgroDetect AI Test Confusion Matrix", xlabel="Predicted class", ylabel="True class")
+    ax.set_xticks(range(len(class_names)), class_names, rotation=90, fontsize=6)
+    ax.set_yticks(range(len(class_names)), class_names, fontsize=6)
+    fig.colorbar(image, ax=ax, shrink=0.75)
+    fig.tight_layout()
+    fig.savefig(args.metrics_dir / "confusion_matrix.png", dpi=180)
+    plt.close(fig)
+    print(f"Saved model to {model_path}")
+    print(f"Held-out test accuracy: {test_accuracy:.4f}; macro F1: {metrics['macro_f1']:.4f}")
+
+
+if __name__ == "__main__":
+    main()

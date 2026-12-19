@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections import Counter
 from pathlib import Path
 
 import matplotlib
@@ -14,6 +13,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import tensorflow as tf
 from sklearn.metrics import classification_report, confusion_matrix
+
+from .split_data import SUPPORTED_EXTENSIONS
 
 IMAGE_SIZE = (224, 224)
 AUTOTUNE = tf.data.AUTOTUNE
@@ -48,8 +49,8 @@ def build_model(class_count: int, weights: str) -> tf.keras.Model:
         weights=None if weights == "none" else "imagenet",
         input_shape=(*IMAGE_SIZE, 3),
     )
-    backbone.trainable = False
-    x = backbone(x, training=False)
+    backbone.trainable = weights == "none"
+    x = backbone(x) if backbone.trainable else backbone(x, training=False)
     x = tf.keras.layers.GlobalAveragePooling2D()(x)
     x = tf.keras.layers.Dropout(0.25)(x)
     outputs = tf.keras.layers.Dense(class_count, activation="softmax", name="class_probabilities")(x)
@@ -62,11 +63,26 @@ def build_model(class_count: int, weights: str) -> tf.keras.Model:
     return model
 
 
-def class_weights_for(dataset) -> dict[int, float]:
-    labels = np.concatenate([labels.numpy() for _, labels in dataset], axis=0)
-    counts = Counter(int(label) for label in labels)
-    total = len(labels)
-    return {index: total / (len(counts) * count) for index, count in counts.items()}
+def class_weights_for(train_dir: Path, class_names: list[str]) -> dict[int, float]:
+    counts: dict[int, int] = {}
+    for index, class_name in enumerate(class_names):
+        class_dir = train_dir / class_name
+        if not class_dir.is_dir():
+            raise ValueError(f"Training class folder is missing: {class_dir}")
+        counts[index] = sum(
+            1
+            for image_path in class_dir.iterdir()
+            if image_path.is_file() and image_path.suffix.lower() in SUPPORTED_EXTENSIONS
+        )
+        if counts[index] == 0:
+            raise ValueError(f"Training class '{class_name}' contains no supported images.")
+
+    total = sum(counts.values())
+    class_count = len(counts)
+    return {
+        index: total / (class_count * count)
+        for index, count in counts.items()
+    }
 
 
 def main() -> None:
@@ -82,6 +98,7 @@ def main() -> None:
     if args.epochs < 1 or args.batch_size < 1:
         parser.error("--epochs and --batch-size must be positive")
 
+    tf.keras.utils.set_random_seed(args.seed)
     train_ds, class_names = load_split(args.data / "train", args.batch_size, True, args.seed)
     validation_ds, validation_names = load_split(args.data / "validation", args.batch_size, False, args.seed)
     test_ds, test_names = load_split(args.data / "test", args.batch_size, False, args.seed)
@@ -101,7 +118,7 @@ def main() -> None:
         validation_data=validation_ds.prefetch(AUTOTUNE),
         epochs=args.epochs,
         callbacks=callbacks,
-        class_weight=class_weights_for(train_ds),
+        class_weight=class_weights_for(args.data / "train", class_names),
     )
     model.save(model_path)
     (args.model_dir / "class_names.json").write_text(json.dumps(class_names, indent=2), encoding="utf-8")

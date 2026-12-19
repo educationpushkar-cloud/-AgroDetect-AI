@@ -31,7 +31,7 @@ pip install -e .
 
 ## Dataset
 
-Use a licensed copy of the PlantVillage image dataset or another labeled leaf image dataset. Organize it as one folder per class, with images directly inside each class folder. For example:
+Use a licensed copy of the PlantVillage image dataset or another labeled leaf image dataset. Organize it as one folder per class, with JPG, JPEG, PNG, BMP, or GIF images directly inside each class folder. For example:
 
 ```text
 data/raw/plantvillage/
@@ -57,7 +57,7 @@ The split script copies files and refuses to replace an existing output folder. 
 python -m agrodetect.train --data data/splits --epochs 12 --batch-size 32
 ```
 
-The first run with `--weights imagenet` may download MobileNetV2 ImageNet weights. For a fully local initialization, use `--weights none` (this requires more training data and compute).
+The first run with `--weights imagenet` may download MobileNetV2 ImageNet weights. For a fully local initialization, use `--weights none` to train the backbone from scratch. This requires more training data and compute.
 
 The training script saves `models/agrodetect_mobilenetv2.keras` and the matching class names. It evaluates only on the held-out test split and writes detailed metrics and a confusion matrix to `reports/generated/`. Keep those files with the final project evidence if you want to report numerical results.
 

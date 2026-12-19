@@ -27,7 +27,8 @@ def load_classifier(model_dir: Path):
 def predict_image(model, class_names: list[str], image: Image.Image, top_k: int = 3):
     resized = image.convert("RGB").resize(IMAGE_SIZE)
     batch = np.expand_dims(np.asarray(resized, dtype=np.float32), axis=0)
-    probabilities = model.predict(batch, verbose=0)[0]
+    # Direct invocation avoids predict() setup overhead for a single image.
+    probabilities = model(batch, training=False).numpy()[0]
     indices = np.argsort(probabilities)[::-1][: max(1, min(top_k, len(class_names)))]
     return [
         {"label": class_names[int(index)], "confidence": float(probabilities[index])}

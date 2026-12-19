@@ -5,12 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agrodetect-ai"
 version = "0.1.0"
-description = "A student prototype for crop leaf image classification"
+description = "A student prototype for tomato leaf image classification"
 readme = "README.md"
 requires-python = ">=3.10,<3.13"
 dependencies = [
-    "streamlit>=1.36,<2.0",
+    "streamlit>=1.68,<2.0",
     "tensorflow>=2.16,<3.0",
+    "keras>=3.0,<4.0",
     "numpy>=1.26,<3.0",
     "pillow>=10.0,<13.0",
     "scikit-learn>=1.4,<2.0",

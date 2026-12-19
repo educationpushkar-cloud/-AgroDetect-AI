@@ -7,7 +7,8 @@ import random
 import shutil
 from pathlib import Path
 
-SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".gif"}
+from .config import SUPPORTED_EXTENSIONS
+from .labels import validate_tomato_classes
 
 
 def split_dataset(
@@ -23,17 +24,14 @@ def split_dataset(
         raise FileNotFoundError(f"Dataset folder does not exist: {source}")
     if train_ratio <= 0 or validation_ratio <= 0 or train_ratio + validation_ratio >= 1:
         raise ValueError("Train and validation ratios must be positive and sum to less than 1.")
-    if output.exists():
-        if not overwrite:
-            raise FileExistsError(f"Output already exists: {output}. Pass --overwrite to replace it.")
-        shutil.rmtree(output)
+    source_path, output_path = source.resolve(), output.resolve()
+    if source_path == output_path or source_path in output_path.parents or output_path in source_path.parents:
+        raise ValueError("Source and output must be separate folders.")
 
     class_dirs = sorted(path for path in source.iterdir() if path.is_dir() and not path.name.startswith("."))
-    if not class_dirs:
-        raise ValueError(f"No class folders found inside {source}")
+    validate_tomato_classes([path.name for path in class_dirs])
 
-    rng = random.Random(seed)
-    counts: dict[str, dict[str, int]] = {}
+    class_images: dict[str, list[Path]] = {}
     for class_dir in class_dirs:
         images = sorted(
             path for path in class_dir.iterdir()
@@ -41,6 +39,16 @@ def split_dataset(
         )
         if len(images) < 3:
             raise ValueError(f"Class '{class_dir.name}' has {len(images)} images; at least 3 are needed.")
+        class_images[class_dir.name] = images
+
+    if output.exists():
+        if not overwrite:
+            raise FileExistsError(f"Output already exists: {output}. Pass --overwrite to replace it.")
+        shutil.rmtree(output)
+
+    rng = random.Random(seed)
+    counts: dict[str, dict[str, int]] = {}
+    for class_name, images in class_images.items():
         rng.shuffle(images)
 
         train_count = max(1, int(len(images) * train_ratio))
@@ -52,13 +60,13 @@ def split_dataset(
             "validation": images[train_count : train_count + validation_count],
             "test": images[train_count + validation_count :],
         }
-        counts[class_dir.name] = {}
+        counts[class_name] = {}
         for split, files in buckets.items():
-            target_dir = output / split / class_dir.name
+            target_dir = output / split / class_name
             target_dir.mkdir(parents=True, exist_ok=True)
             for image in files:
                 shutil.copy2(image, target_dir / image.name)
-            counts[class_dir.name][split] = len(files)
+            counts[class_name][split] = len(files)
     return counts
 
 

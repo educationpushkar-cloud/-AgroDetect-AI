@@ -1,27 +1,29 @@
-"""Train and evaluate a MobileNetV2 transfer-learning classifier."""
+"""Train and evaluate a MobileNetV2 tomato leaf classifier."""
 
 from __future__ import annotations
 
 import argparse
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import keras
 import numpy as np
 import tensorflow as tf
 from sklearn.metrics import classification_report, confusion_matrix
 
-from .split_data import SUPPORTED_EXTENSIONS
+from .config import CLASS_NAMES_FILENAME, IMAGE_SIZE, MODEL_FILENAME, SUPPORTED_EXTENSIONS
+from .labels import validate_tomato_classes
 
-IMAGE_SIZE = (224, 224)
 AUTOTUNE = tf.data.AUTOTUNE
 
 
 def load_split(path: Path, batch_size: int, shuffle: bool, seed: int):
-    dataset = tf.keras.utils.image_dataset_from_directory(
+    dataset = keras.utils.image_dataset_from_directory(
         path,
         image_size=IMAGE_SIZE,
         batch_size=batch_size,
@@ -29,34 +31,36 @@ def load_split(path: Path, batch_size: int, shuffle: bool, seed: int):
         shuffle=shuffle,
         seed=seed if shuffle else None,
     )
-    return dataset, list(dataset.class_names)
+    class_names = list(dataset.class_names)
+    validate_tomato_classes(class_names)
+    return dataset, class_names
 
 
-def build_model(class_count: int, weights: str) -> tf.keras.Model:
-    augmentation = tf.keras.Sequential(
+def build_model(class_count: int, weights: str) -> keras.Model:
+    augmentation = keras.Sequential(
         [
-            tf.keras.layers.RandomFlip("horizontal"),
-            tf.keras.layers.RandomRotation(0.08),
-            tf.keras.layers.RandomZoom(0.10),
+            keras.layers.RandomFlip("horizontal"),
+            keras.layers.RandomRotation(0.08),
+            keras.layers.RandomZoom(0.10),
         ],
         name="training_augmentation",
     )
-    inputs = tf.keras.Input(shape=(*IMAGE_SIZE, 3), name="leaf_image")
+    inputs = keras.Input(shape=(*IMAGE_SIZE, 3), name="leaf_image")
     x = augmentation(inputs)
-    x = tf.keras.layers.Rescaling(1.0 / 127.5, offset=-1, name="mobilenet_normalization")(x)
-    backbone = tf.keras.applications.MobileNetV2(
+    x = keras.layers.Rescaling(1.0 / 127.5, offset=-1, name="mobilenet_normalization")(x)
+    backbone = keras.applications.MobileNetV2(
         include_top=False,
         weights=None if weights == "none" else "imagenet",
         input_shape=(*IMAGE_SIZE, 3),
     )
     backbone.trainable = weights == "none"
     x = backbone(x) if backbone.trainable else backbone(x, training=False)
-    x = tf.keras.layers.GlobalAveragePooling2D()(x)
-    x = tf.keras.layers.Dropout(0.25)(x)
-    outputs = tf.keras.layers.Dense(class_count, activation="softmax", name="class_probabilities")(x)
-    model = tf.keras.Model(inputs, outputs, name="agrodetect_mobilenetv2")
+    x = keras.layers.GlobalAveragePooling2D()(x)
+    x = keras.layers.Dropout(0.25)(x)
+    outputs = keras.layers.Dense(class_count, activation="softmax", name="class_probabilities")(x)
+    model = keras.Model(inputs, outputs, name="agrodetect_mobilenetv2")
     model.compile(
-        optimizer=tf.keras.optimizers.Adam(learning_rate=1e-3),
+        optimizer=keras.optimizers.Adam(learning_rate=1e-3),
         loss="sparse_categorical_crossentropy",
         metrics=["accuracy"],
     )
@@ -98,7 +102,7 @@ def main() -> None:
     if args.epochs < 1 or args.batch_size < 1:
         parser.error("--epochs and --batch-size must be positive")
 
-    tf.keras.utils.set_random_seed(args.seed)
+    keras.utils.set_random_seed(args.seed)
     train_ds, class_names = load_split(args.data / "train", args.batch_size, True, args.seed)
     validation_ds, validation_names = load_split(args.data / "validation", args.batch_size, False, args.seed)
     test_ds, test_names = load_split(args.data / "test", args.batch_size, False, args.seed)
@@ -108,25 +112,30 @@ def main() -> None:
     model = build_model(len(class_names), args.weights)
     args.model_dir.mkdir(parents=True, exist_ok=True)
     args.metrics_dir.mkdir(parents=True, exist_ok=True)
-    model_path = args.model_dir / "agrodetect_mobilenetv2.keras"
-    callbacks = [
-        tf.keras.callbacks.EarlyStopping(monitor="val_loss", patience=3, restore_best_weights=True),
-        tf.keras.callbacks.ModelCheckpoint(model_path, monitor="val_loss", save_best_only=True),
-    ]
-    model.fit(
-        train_ds.prefetch(AUTOTUNE),
-        validation_data=validation_ds.prefetch(AUTOTUNE),
-        epochs=args.epochs,
-        callbacks=callbacks,
-        class_weight=class_weights_for(args.data / "train", class_names),
-    )
-    model.save(model_path)
-    (args.model_dir / "class_names.json").write_text(json.dumps(class_names, indent=2), encoding="utf-8")
+    model_path = args.model_dir / MODEL_FILENAME
+    with TemporaryDirectory(dir=args.model_dir) as checkpoint_dir:
+        checkpoint = Path(checkpoint_dir) / MODEL_FILENAME
+        callbacks = [
+            keras.callbacks.EarlyStopping(monitor="val_loss", patience=3, restore_best_weights=True),
+            keras.callbacks.ModelCheckpoint(str(checkpoint), monitor="val_loss", save_best_only=True),
+        ]
+        model.fit(
+            train_ds.prefetch(AUTOTUNE),
+            validation_data=validation_ds.prefetch(AUTOTUNE),
+            epochs=args.epochs,
+            callbacks=callbacks,
+            class_weight=class_weights_for(args.data / "train", class_names),
+        )
+        if not checkpoint.is_file():
+            raise RuntimeError("Training did not produce a checkpoint with a finite validation loss.")
+        checkpoint.replace(model_path)
+    (args.model_dir / CLASS_NAMES_FILENAME).write_text(json.dumps(class_names, indent=2), encoding="utf-8")
 
-    test_loss, test_accuracy = model.evaluate(test_ds, verbose=0)
-    y_true = np.concatenate([labels.numpy() for _, labels in test_ds], axis=0)
     probabilities = model.predict(test_ds, verbose=0)
+    y_true = np.concatenate([labels.numpy() for _, labels in test_ds], axis=0)
     y_pred = probabilities.argmax(axis=1)
+    test_loss = float(tf.reduce_mean(keras.losses.sparse_categorical_crossentropy(y_true, probabilities)).numpy())
+    test_accuracy = float(np.mean(y_true == y_pred))
     report = classification_report(
         y_true,
         y_pred,

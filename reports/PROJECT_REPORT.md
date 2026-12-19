@@ -1,4 +1,4 @@
-# AgroDetect AI: Crop Leaf Disease Classification
+# AgroDetect AI: Tomato Leaf Disease Classification
 
 ## Major Project Report
 
@@ -13,7 +13,7 @@
 
 ## Abstract
 
-AgroDetect AI is a Python-based prototype for classifying crop leaf images into crop and health-condition categories. A user uploads a leaf photograph through a Streamlit web interface. A MobileNetV2 image-classification model, adapted with transfer learning, returns up to three ranked classes. The repository includes scripts for reproducible dataset splitting, model training, held-out evaluation, and prediction. The initial model accepts mutually exclusive classes supplied as labeled image folders and resizes images to 224 × 224 pixels.
+AgroDetect AI is a Python prototype for classifying tomato leaf images by health condition. A user uploads a tomato leaf photograph through a Streamlit web interface and confirms the crop. A MobileNetV2 model adapted with transfer learning returns up to three ranked tomato classes. The repository includes scripts for dataset splitting, training, held-out evaluation, and prediction. The model resizes images to 224 × 224 pixels.
 
 The project is designed as a learning and preliminary screening tool. Its software pipeline is implemented, but its final dataset, trained weights, and measured results are not included. The report therefore gives an evaluation plan and result tables rather than invented scores. A high score on controlled leaf images would not establish field reliability. Testing on independent, representative field photographs and review of labels by agricultural specialists are needed before considering practical use.
 
@@ -27,11 +27,11 @@ AgroDetect AI explores this approach with a small, reproducible software workflo
 
 ### 1.1 Problem statement
 
-Students and growers may not always have immediate access to plant-health expertise. This project investigates how a Python image-classification model can provide a first-pass indication of the crop and leaf-health category visible in a photograph, and how a simple web interface can present that result responsibly.
+Students and growers may not always have immediate access to plant-health expertise. This project investigates how a Python image-classification model can provide a first-pass indication of a tomato leaf's health condition and how a web interface can present that result responsibly.
 
 ### 1.2 Aim
 
-To design and implement a reproducible AI prototype that classifies supported crop leaf image categories and communicates its predictions and evaluation limits through a browser interface.
+To design and implement a reproducible AI prototype that classifies supported tomato leaf conditions and communicates its predictions and evaluation limits through a browser interface.
 
 ### 1.3 Objectives
 
@@ -43,7 +43,7 @@ To design and implement a reproducible AI prototype that classifies supported cr
 
 ### 1.4 Scope
 
-The initial implementation classifies one image into one of the mutually exclusive categories represented in the training data. It includes data splitting, training, evaluation, saved-model inference, and a browser-based upload interface. It does not locate diseased regions, measure disease severity, identify multiple simultaneous conditions, determine the cause of a symptom, or prescribe treatment. Dataset images and trained model weights are kept outside the repository.
+The implementation classifies one tomato leaf image into one of the mutually exclusive tomato categories represented in the training data. It includes data splitting, training, evaluation, saved-model inference, and a browser-based upload interface. It does not verify the crop, locate diseased regions, measure disease severity, identify multiple simultaneous conditions, determine the cause of a symptom, or prescribe treatment. Dataset images and trained model weights are kept outside version control.
 
 ### 1.5 Project significance
 
@@ -79,7 +79,8 @@ Prior research supports transfer learning as a practical baseline for image clas
 - Convert uploaded images to RGB and resize them to 224 × 224 pixels.
 - Load a trained model and its ordered class-name file from the local `models/` directory.
 - Display the highest-scoring class and up to two alternatives.
-- Show a low-confidence warning when the top softmax score is below the selected threshold.
+- Withhold the result and show a warning when the top softmax score is below the selected threshold.
+- Ask the user to confirm that the uploaded photo shows a tomato leaf.
 - Prepare reproducible train, validation, and test image folders.
 - Train the classifier and save evaluation metrics and a confusion matrix.
 
@@ -119,7 +120,7 @@ flowchart LR
 
 ### 4.1 Dataset plan
 
-The training code expects a directory structure in which each class has its own folder and image files are directly inside that folder. PlantVillage is one possible benchmark source; another labeled dataset may be used if its classes, provenance, and terms are documented. The exact dataset source, version, class list, image counts, and applicable usage terms must be recorded before the final experiment.
+The training code expects one folder per tomato condition, with image files directly inside each folder. Folder names must start with `Tomato___` and include a condition. PlantVillage is one possible benchmark source. Another labeled tomato dataset may be used if its classes, provenance, and terms are documented. Record the dataset source, version, class list, image counts, and applicable usage terms for each experiment.
 
 The PlantVillage GitHub repository provides dataset access information [4]. The project team must review the terms that apply to the specific dataset copy and source before redistribution or other reuse. The report does not assume that the software repository grants permission to redistribute every image.
 
@@ -154,7 +155,7 @@ The default `imagenet` initialization may require downloading pretrained weights
 
 ### 4.6 Inference procedure
 
-The application loads the saved model and class-name list. An uploaded image is converted to RGB, resized, transformed into a batch, and passed to the model. The interface shows up to three softmax scores in descending order. The displayed score is the model's output for a class; it has not been calibrated and should not be interpreted as a verified probability that the plant has that disease.
+After the user confirms the crop, the application loads the saved model and class-name list. An uploaded image is converted to RGB, resized, transformed into a batch, and passed to the model. The interface shows up to three softmax scores when the top score meets the selected threshold. The score has not been calibrated and does not verify the crop or confirm a disease.
 
 ### 4.7 Evaluation measures
 
@@ -224,7 +225,7 @@ See `README.md` for the complete setup details and dataset layout. The split scr
 
 ### 6.1 Current status
 
-No AgroDetect AI result is available yet. The repository does not contain a prepared dataset, trained model, or generated metrics. The published PlantVillage result described in the literature review is not a result of this project and must not be presented as one.
+Training writes project results to `reports/generated/` locally. The repository does not bundle the dataset, model, or generated metrics. Use the files from the relevant run to complete the table. The published PlantVillage result described in the literature review is not a result of this project.
 
 ### 6.2 Results table to complete
 
@@ -269,7 +270,7 @@ Use predictions for demonstration or preliminary screening. A model prediction s
 
 ### 7.3 Future work
 
-1. Select and document a dataset suitable for the crops and region of interest.
+1. Select and document a tomato dataset suitable for the region of interest.
 2. Detect duplicates and group related images before splitting when leaf or plant identifiers exist.
 3. Train the baseline and record held-out metrics and hardware details.
 4. Evaluate the model on an independent field-image set with expert-reviewed labels.
@@ -280,7 +281,7 @@ Use predictions for demonstration or preliminary screening. A model prediction s
 
 ## 8. Conclusion
 
-AgroDetect AI is a Python prototype for crop leaf image classification. It combines reproducible data preparation, MobileNetV2 transfer learning, held-out evaluation, and a Streamlit prediction interface. The existing software provides a foundation for the major project, while the final dataset, trained model, and evaluation evidence remain to be produced. The next technical milestone is to prepare a documented dataset, address related-image leakage where possible, train the model, and report its measured performance. Any claims about field usefulness must wait for evaluation on representative field photographs.
+AgroDetect AI is a Python prototype for tomato leaf image classification. It combines reproducible data preparation, MobileNetV2 transfer learning, held-out evaluation, and a Streamlit prediction interface. Dataset files, model weights, and generated metrics are kept locally. Future evaluation should address related-image leakage and measure performance on representative field photographs before drawing conclusions about field usefulness.
 
 ## References
 

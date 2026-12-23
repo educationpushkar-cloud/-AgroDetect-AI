@@ -41,12 +41,23 @@ def load_classifier(model_dir: Path) -> tuple[Any, list[str]]:
 def predict_image(
     model: Any, class_names: list[str], image: Image.Image, top_k: int = 3
 ) -> list[Prediction]:
-    if top_k < 1:
-        raise ValueError("top_k must be positive.")
+    batch = image_batch(image)
+    probabilities = model(batch, training=False).numpy()[0]
+    return rank_predictions(probabilities, class_names, top_k)
+
+
+def image_batch(image: Image.Image) -> np.ndarray:
+    """Prepare one RGB image for the saved model."""
     if image.mode != "RGB":
         image = image.convert("RGB")
     resized = image.resize(IMAGE_SIZE, Image.Resampling.BILINEAR)
-    batch = np.expand_dims(np.asarray(resized, dtype=np.float32), axis=0)
-    probabilities = model(batch, training=False).numpy()[0]
+    return np.expand_dims(np.asarray(resized, dtype=np.float32), axis=0)
+
+
+def rank_predictions(
+    probabilities: np.ndarray, class_names: list[str], top_k: int = 3
+) -> list[Prediction]:
+    if top_k < 1:
+        raise ValueError("top_k must be positive.")
     indices = np.argsort(probabilities)[::-1][:top_k]
     return [Prediction(class_names[int(i)], float(probabilities[i])) for i in indices]

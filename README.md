@@ -1,8 +1,8 @@
 # AgroDetect AI
 
-AgroDetect AI is a Python and Streamlit prototype for classifying tomato leaf images. The locally trained model covers healthy tomato leaves, early blight, and late blight. It returns a ranked list of the tomato classes in its saved class file.
+AgroDetect AI is a Python and Streamlit prototype for classifying tomato leaf images. A separate learned check first estimates whether the photo resembles a tomato leaf. Accepted photos are classified as healthy, early blight, or late blight using the saved condition model.
 
-The model cannot verify that an uploaded photo shows a tomato leaf. Confirm the crop before analysis. The confidence score is not a diagnosis, and unfamiliar images can receive confident predictions. Confirm important decisions with an agricultural expert.
+The leaf check can reject unfamiliar photos and similar leaves, and can also accept some non-tomato images. The condition confidence score is not a diagnosis. Confirm important decisions with an agricultural expert.
 
 ## Set up
 
@@ -20,9 +20,9 @@ python -m pip install -e .
 python -m streamlit run app.py
 ```
 
-Open the local URL shown in the terminal. Choose a tomato leaf photo, confirm the crop, and select **Analyze tomato leaf**. Low confidence results are withheld at the selected threshold.
+Open the local URL shown in the terminal. Choose a photo and select **Analyze photo**. The app withholds the condition when the leaf check or condition model is unsure.
 
-The app needs `models/agrodetect_mobilenetv2.keras` and `models/class_names.json` from the same training run. Models and datasets are kept locally and are excluded from Git.
+The app needs `models/agrodetect_mobilenetv2.keras`, `models/class_names.json`, and `models/tomato_leaf_gate.npz` from the corresponding training runs. Models and datasets are kept locally and are excluded from Git.
 
 ## Train the model
 
@@ -48,11 +48,28 @@ The split is approximately 70% training, 15% validation, and 15% testing. An exi
 
 Evaluation files are written to `reports/generated/`. The split is at image level, so different views of the same leaf can appear in separate splits and inflate the test score. Evaluate on independent field photos before drawing conclusions about field performance.
 
+## Train the tomato-leaf check
+
+After training the condition model, prepare the negative examples and train the separate check
+
+```powershell
+python -m agrodetect.prepare_gate_data
+python -m agrodetect.train_gate
+```
+
+Preparation downloads selected non-tomato PlantVillage images and the 169 MB CIFAR-100 archive. It needs internet access and stores files under `data/raw/tomato_gate/`. The training step uses tomato images from the existing splits and reports results in `reports/generated/tomato_gate_metrics.json`. CIFAR classes and most non-tomato plant species are held out across splits. Squash images are split by file after an initial evaluation identified them as a difficult negative. The CIFAR images are low resolution, and related leaf views may cross splits. Test with independent tomato and non-tomato field photos.
+
+Retrain the check after replacing the condition model. The app checks that the saved files match and will withhold results if they do not.
+
+Data sources include [PlantVillage](https://github.com/spMohanty/PlantVillage-Dataset) and [CIFAR-100](https://www.cs.toronto.edu/~kriz/cifar.html). Review the source terms before redistributing data.
+
 ## Project files
 
 - `app.py` provides the Streamlit interface.
 - `src/agrodetect/config.py` and `labels.py` define shared settings and tomato class handling.
 - `src/agrodetect/inference.py` loads the model and ranks predictions.
+- `src/agrodetect/leaf_gate.py` checks whether the photo resembles a tomato leaf.
+- `src/agrodetect/prepare_gate_data.py` and `train_gate.py` prepare and train the leaf check.
 - `src/agrodetect/split_data.py` prepares the data splits.
 - `src/agrodetect/train.py` trains and evaluates the model.
 - `reports/PROJECT_REPORT.md` contains the academic report draft.

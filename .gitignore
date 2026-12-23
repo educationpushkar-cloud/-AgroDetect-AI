@@ -10,6 +10,7 @@ venv/
 data/raw/
 data/splits/
 models/*.keras
+models/*.npz
 models/class_names.json
 reports/generated/
 reports/confusion_matrix.png

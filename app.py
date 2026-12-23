@@ -5,69 +5,80 @@ from pathlib import Path
 import streamlit as st
 from PIL import Image, ImageOps
 
-from agrodetect.config import CLASS_NAMES_FILENAME, MODEL_FILENAME
-from agrodetect.inference import load_classifier, predict_image
+from agrodetect.config import CLASS_NAMES_FILENAME, LEAF_GATE_FILENAME, MODEL_FILENAME
 from agrodetect.labels import format_tomato_condition
+from agrodetect.leaf_gate import load_analyzer
 
 MODEL_DIR = Path(__file__).resolve().parent / "models"
+MIN_CONDITION_CONFIDENCE = 0.60
 
 
 @st.cache_resource(max_entries=1)
-def cached_classifier(model_dir: Path, file_versions: tuple[int, int]):
-    """Reload the shared model when either saved file changes."""
-    return load_classifier(model_dir)
+def cached_analyzer(model_dir: Path, file_versions: tuple[int, int, int]):
+    """Reload when the condition model, labels, or leaf check changes."""
+    return load_analyzer(model_dir)
 
 
 st.set_page_config(page_title="AgroDetect AI", page_icon="🌿", layout="centered")
 st.title("AgroDetect AI")
 st.caption("Tomato leaf health classification")
-st.write("Upload a clear photo of a tomato leaf to check the supported conditions.")
+st.write("Upload a clear photo of one tomato leaf. The app checks the leaf before classifying its condition.")
 
 model_path = MODEL_DIR / MODEL_FILENAME
 labels_path = MODEL_DIR / CLASS_NAMES_FILENAME
+gate_path = MODEL_DIR / LEAF_GATE_FILENAME
 if not model_path.is_file() or not labels_path.is_file():
-    st.info("The tomato model is not ready. Follow the training steps in README.md.")
+    st.info("The tomato condition model is not ready. Follow the training steps in README.md.")
+    st.stop()
+if not gate_path.is_file():
+    st.info("The tomato-leaf check is not ready. Follow the leaf-check setup in README.md.")
     st.stop()
 
 with st.form("tomato_analysis"):
-    uploaded = st.file_uploader("Tomato leaf photo", type=["jpg", "jpeg", "png", "webp"], key="leaf")
-    is_tomato = st.checkbox("I confirm this photo shows a tomato leaf", key="confirm_tomato")
-    threshold = st.slider("Minimum model confidence", 0.30, 0.90, 0.60, 0.05, key="threshold")
-    submitted = st.form_submit_button("Analyze tomato leaf", key="analyze")
+    uploaded = st.file_uploader("Leaf photo", type=["jpg", "jpeg", "png", "webp"], key="leaf")
+    submitted = st.form_submit_button("Analyze photo", key="analyze")
 
 if submitted:
-    if uploaded is None or not is_tomato:
-        st.warning("Choose a photo and confirm that it shows a tomato leaf.")
+    if uploaded is None:
+        st.warning("Choose a photo first.")
         st.stop()
 
     try:
         with Image.open(uploaded) as source:
             image = ImageOps.exif_transpose(source).convert("RGB")
-    except (OSError, ValueError):
+    except (OSError, ValueError, Image.DecompressionBombError):
         st.error("This file could not be opened as an image.")
         st.stop()
 
-    st.image(image, caption="Uploaded leaf", alt="Leaf photo submitted for analysis", width="stretch")
+    st.image(image, caption="Uploaded photo", alt="Photo submitted for tomato leaf analysis", width="stretch")
     try:
-        versions = (model_path.stat().st_mtime_ns, labels_path.stat().st_mtime_ns)
-        with st.spinner("Analyzing tomato leaf…"):
-            model, class_names = cached_classifier(MODEL_DIR, versions)
-            predictions = predict_image(model, class_names, image)
-    except (OSError, ValueError, RuntimeError) as error:
-        st.error("The tomato model could not be loaded or used.")
+        versions = (
+            model_path.stat().st_mtime_ns,
+            labels_path.stat().st_mtime_ns,
+            gate_path.stat().st_mtime_ns,
+        )
+        with st.spinner("Checking the photo…"):
+            analyzer = cached_analyzer(MODEL_DIR, versions)
+            predictions = analyzer.analyze(image)
+    except (OSError, ValueError, RuntimeError, KeyError, EOFError) as error:
+        st.error("The tomato models could not be loaded or used. Check the setup in README.md.")
         st.caption(str(error))
         st.stop()
 
+    if predictions is None:
+        st.warning("This photo does not look like a tomato leaf, or the leaf check is unsure. Upload a clear tomato leaf photo.")
+        st.stop()
+
     best = predictions[0]
-    if best.confidence < threshold:
-        st.warning("The model is uncertain. Try a clearer photo in natural light.")
+    if best.confidence < MIN_CONDITION_CONFIDENCE:
+        st.warning("The leaf looks plausible, but the condition model is unsure. Try a clearer photo in natural light.")
         st.stop()
 
     st.subheader(f"Tomato: {format_tomato_condition(best.label)}")
-    st.metric("Model confidence", f"{best.confidence:.1%}")
+    st.metric("Condition model confidence", f"{best.confidence:.1%}")
     with st.expander("Other tomato predictions"):
         for prediction in predictions[1:]:
             st.write(f"{format_tomato_condition(prediction.label)} · {prediction.confidence:.1%}")
-    st.info("Use this result for preliminary screening. Confirm important decisions with an agricultural expert.")
+    st.info("This is preliminary screening. Confirm important decisions with an agricultural expert.")
 
-st.caption("The model cannot verify that a photo shows a tomato. Confidence scores are not a diagnosis.")
+st.caption("The leaf check can still make mistakes, especially with similar leaves or unfamiliar photos.")

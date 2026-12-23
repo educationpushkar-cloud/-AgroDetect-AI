@@ -2,20 +2,21 @@
 
 ## Major Project Report
 
-**Prepared:** 15 December 2026  
-**Student name(s):** [Enter name(s)]  
-**Department:** [Enter department]  
-**Institution:** [Enter institution]  
-**Supervisor:** [Enter supervisor]  
-**Academic year:** [Enter academic year]
+| Detail | Information |
+| --- | --- |
+| Submitted by | Pushkar Bharat Sah |
+| Submitted to | Eduexpose Pvt Ltd |
+| Institution | Graphic Era University |
+| Supervisor | Mentor, Eduexpose Pvt Ltd |
+| Academic / internship year | 2025-2026 |
 
-> **Report status:** This report describes the current software prototype. Dataset-specific results are intentionally pending: the project has no bundled dataset or trained model, so no AgroDetect AI accuracy or performance claim is made. Complete the marked fields after training and evaluation.
+> **Report scope:** The results describe local experiments. Dataset images, trained weights and generated metrics are kept outside version control.
 
 ## Abstract
 
-AgroDetect AI is a Python prototype for classifying tomato leaf images by health condition. A user uploads a tomato leaf photograph through a Streamlit web interface and confirms the crop. A MobileNetV2 model adapted with transfer learning returns up to three ranked tomato classes. The repository includes scripts for dataset splitting, training, held-out evaluation, and prediction. The model resizes images to 224 × 224 pixels.
+AgroDetect AI is a Python prototype for classifying tomato leaf images by health condition. A user uploads a photograph through a Streamlit web interface. A separate leaf check estimates whether the photo resembles a tomato leaf before the MobileNetV2 condition model returns ranked tomato classes. The repository includes scripts for dataset splitting, training, held-out evaluation, and prediction. The model resizes images to 224 × 224 pixels.
 
-The project is designed as a learning and preliminary screening tool. Its software pipeline is implemented, but its final dataset, trained weights, and measured results are not included. The report therefore gives an evaluation plan and result tables rather than invented scores. A high score on controlled leaf images would not establish field reliability. Testing on independent, representative field photographs and review of labels by agricultural specialists are needed before considering practical use.
+The project is designed as a learning and preliminary screening tool. The local condition experiment used 4,500 PlantVillage images and recorded 95.57% accuracy on 677 test images. A high score on controlled leaf images does not establish field reliability. Testing on independent, representative field photographs and review of labels by agricultural specialists are needed before considering practical use.
 
 **Keywords:** artificial intelligence, Python, plant disease classification, computer vision, convolutional neural network, transfer learning, MobileNetV2
 
@@ -80,7 +81,7 @@ Prior research supports transfer learning as a practical baseline for image clas
 - Load a trained model and its ordered class-name file from the local `models/` directory.
 - Display the highest-scoring class and up to two alternatives.
 - Withhold the result and show a warning when the top softmax score is below the selected threshold.
-- Ask the user to confirm that the uploaded photo shows a tomato leaf.
+- Check whether the uploaded photo resembles a tomato leaf before displaying a condition.
 - Prepare reproducible train, validation, and test image folders.
 - Train the classifier and save evaluation metrics and a confusion matrix.
 
@@ -155,7 +156,7 @@ The default `imagenet` initialization may require downloading pretrained weights
 
 ### 4.6 Inference procedure
 
-After the user confirms the crop, the application loads the saved model and class-name list. An uploaded image is converted to RGB, resized, transformed into a batch, and passed to the model. The interface shows up to three softmax scores when the top score meets the selected threshold. The score has not been calibrated and does not verify the crop or confirm a disease.
+The application loads the saved model, class-name list and matching leaf check. An uploaded image is converted to RGB, resized and passed to the model. The leaf check uses the pooled image features to estimate whether the image resembles a tomato leaf. The interface shows ranked condition scores only when the leaf check accepts the image and the top condition score meets the threshold. Both checks can make mistakes.
 
 ### 4.7 Evaluation measures
 
@@ -190,10 +191,12 @@ Report class support alongside class-level metrics. Include the dataset source, 
 - `src/agrodetect/split_data.py` — seeded train, validation, and test folder creation.
 - `src/agrodetect/train.py` — model construction, training, and held-out evaluation.
 - `src/agrodetect/inference.py` — model loading, image preparation, and prediction helpers.
+- `src/agrodetect/leaf_gate.py` — checks whether an image resembles a tomato leaf.
+- `src/agrodetect/prepare_gate_data.py` and `src/agrodetect/train_gate.py` — prepare negatives and train the leaf check.
 - `reports/PROJECT_REPORT.md` — this editable project report.
 - `README.md` — setup, dataset layout, training, and launch instructions.
 
-The repository does not currently include dataset images, split images, or trained weights. The application can display predictions only after the user prepares data and trains the model.
+The repository excludes dataset images, split images and trained weights. The application requires the condition model, class file and matching leaf check.
 
 ### 5.3 Installation and execution
 
@@ -225,26 +228,28 @@ See `README.md` for the complete setup details and dataset layout. The split scr
 
 ### 6.1 Current status
 
-Training writes project results to `reports/generated/` locally. The repository does not bundle the dataset, model, or generated metrics. Use the files from the relevant run to complete the table. The published PlantVillage result described in the literature review is not a result of this project.
+Training writes project results to `reports/generated/` locally. The repository does not bundle the dataset, model, or generated metrics. The results below describe the local condition experiment.
 
-### 6.2 Results table to complete
+### 6.2 Condition model results
 
-Populate this table from the actual run and `reports/generated/classification_metrics.json` after training and held-out evaluation.
+The condition metrics come from `reports/generated/classification_metrics.json`.
 
 | Item | Project result |
 | --- | --- |
-| Dataset name, source, and version | [Complete after data selection] |
-| Dataset usage terms reviewed | [Record source and terms] |
-| Number of classes | [Generated from dataset] |
-| Images: training / validation / test | [Record counts] |
-| Split seed and grouping method | [Record exact method] |
-| ImageNet weights or random initialization | [Record selected option] |
-| Epochs completed and batch size | [Record from run] |
-| Runtime hardware and duration | [Record actual environment] |
-| Test accuracy | [Populate from evaluation] |
-| Macro precision | [Populate from evaluation] |
-| Macro recall | [Populate from evaluation] |
-| Macro F1 score | [Populate from evaluation] |
+| Dataset | PlantVillage color tomato images |
+| Number of classes | 3 |
+| Images: training / validation / test | 3,149 / 674 / 677 |
+| Split seed and grouping | 42, image-level |
+| Test accuracy | 95.57% |
+| Macro precision | 94.95% |
+| Macro recall | 94.92% |
+| Macro F1 score | 94.92% |
+
+### 6.3 Tomato-leaf check
+
+The separate check uses pooled MobileNetV2 features and a logistic classifier trained on tomato and non-tomato images. Its threshold was selected on validation negatives. The final development evaluation accepted 449 of 450 tomato images and 17 of 1,125 non-tomato images. All 17 false accepts came from the 225 other plant images. The CIFAR-100 whale subset had 0 false accepts in 30 low-resolution images.
+
+An initial trial showed frequent squash false accepts. The original squash examples were used for training and fresh files were evaluated. Other test groups had informed development, and related leaf views may cross splits. These results are exploratory and need independent field validation.
 | Strongest and weakest classes | [Discuss per-class metrics] |
 
 Include the generated confusion matrix and discuss important class-level errors. Do not fill these fields using published benchmark values or training accuracy. If the dataset includes repeated images of the same leaf and groups cannot be identified, state that the random image-level test result may be optimistic.
@@ -260,9 +265,9 @@ After results are available, compare overall accuracy with macro F1 and class-le
 - The model only predicts classes represented in its labeled training data.
 - Training and validation results may not transfer to field images with different lighting, backgrounds, angles, cameras, occlusion, or multiple visible symptoms.
 - The current splitter works at image level and does not guard against related views of the same leaf crossing between splits.
-- A softmax score and user-selected threshold do not reliably identify unsupported crops, diseases, or out-of-distribution images.
+- The separate leaf check can accept similar crops or reject valid tomato photos. Condition scores do not establish a diagnosis.
 - The initial implementation performs classification only; it does not localize symptoms or assess severity.
-- No trained model or measured project results are currently included.
+- The trained models and generated metrics are kept locally.
 
 ### 7.2 Responsible-use considerations
 
@@ -274,7 +279,7 @@ Use predictions for demonstration or preliminary screening. A model prediction s
 2. Detect duplicates and group related images before splitting when leaf or plant identifiers exist.
 3. Train the baseline and record held-out metrics and hardware details.
 4. Evaluate the model on an independent field-image set with expert-reviewed labels.
-5. Add calibration and an explicit unsupported-image handling strategy, then evaluate their behavior.
+5. Expand the leaf-check examples and evaluate calibration on independent field images.
 6. Compare the baseline with selected alternative architectures using the same data split and metrics.
 7. Consider local-language interface text and reviewed educational guidance for supported classes.
 8. Package the application for deployment only after evaluation and documentation are complete.
@@ -289,6 +294,7 @@ AgroDetect AI is a Python prototype for tomato leaf image classification. It com
 2. TensorFlow. (n.d.). *Transfer learning and fine-tuning*. https://www.tensorflow.org/tutorials/images/transfer_learning
 3. Sandler, M., Howard, A., Zhu, M., Zhmoginov, A., & Chen, L.-C. (2018). MobileNetV2: Inverted residuals and linear bottlenecks. *Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition*. https://arxiv.org/abs/1801.04381
 4. Mohanty, S. P. (n.d.). *PlantVillage-Dataset* [Dataset repository]. GitHub. https://github.com/spMohanty/PlantVillage-Dataset
+5. Krizhevsky, A., Nair, V., & Hinton, G. *CIFAR-10 and CIFAR-100 datasets*. https://www.cs.toronto.edu/~kriz/cifar.html
 
 ## Appendix A: Project Commands
 
@@ -299,5 +305,7 @@ python -m pip install --upgrade pip
 pip install -e .
 python -m agrodetect.split_data --source data/raw/plantvillage --output data/splits --seed 42
 python -m agrodetect.train --data data/splits --epochs 12 --batch-size 32
+python -m agrodetect.prepare_gate_data
+python -m agrodetect.train_gate
 streamlit run app.py
 ```
